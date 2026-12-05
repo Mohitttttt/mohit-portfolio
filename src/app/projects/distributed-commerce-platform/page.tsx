@@ -1,0 +1,816 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+const repositoryUrl =
+  "https://github.com/Mohitttttt/distributed-commerce-platform";
+
+export const metadata: Metadata = {
+  title: "Distributed Commerce & Order Management Platform",
+  description:
+    "Case study of an active Java 21 / Spring Boot microservices build: orchestrated sagas, transactional outbox, RabbitMQ 4.4.1 quorum queues with broker-managed retry, verified against seven broker behaviour gates inside a 4 GB Docker memory budget.",
+  alternates: {
+    canonical: "/projects/distributed-commerce-platform",
+  },
+};
+
+const highlights = [
+  { value: "7 / 7", label: "Broker verification gates passed" },
+  { value: "176 MiB", label: "Peak RabbitMQ memory under a 512 MiB limit" },
+  { value: "960 MiB", label: "Total infrastructure memory budget" },
+  { value: "278", label: "Broker integration and authorization tests" },
+];
+
+const services = [
+  { name: "API Gateway", detail: "JWT validation · rate limiting · routing" },
+  { name: "Identity", detail: "Users · service clients · JWKS" },
+  { name: "Catalog", detail: "Products · cache · product events" },
+  { name: "Inventory", detail: "Stock · reservations with leases" },
+  { name: "Order", detail: "Saga orchestrator · state machine" },
+  { name: "Payment", detail: "Authorize · capture · void · refund" },
+  { name: "Notification", detail: "Event consumers · delivery" },
+];
+
+const principles = [
+  {
+    number: "01",
+    status: "Designed",
+    title: "Orchestrated Sagas, Not 2PC",
+    description:
+      "The order service will orchestrate placement, cancellation and refund. Every command is specified to carry a monotonic per-order saga generation that participants check, so ownership of an order is explicit at every moment.",
+  },
+  {
+    number: "02",
+    status: "Designed",
+    title: "Transactional Outbox",
+    description:
+      "State changes and outgoing messages will commit in one local transaction. A relay will publish with publisher confirms and treat any nack, return or timeout as not published, to be retried.",
+  },
+  {
+    number: "03",
+    status: "Implemented",
+    title: "Database per Service",
+    description:
+      "One PostgreSQL instance hosts six databases, each owned by its own login role; PUBLIC connect is revoked. Ownership boundaries for a fraction of the memory of six instances.",
+  },
+  {
+    number: "04",
+    status: "Verified",
+    title: "Broker-Managed Retry",
+    description:
+      "Consumers only settle messages. The broker owns delayed redelivery, the delivery limit and dead-lettering, so no application needs write access to retry or parking infrastructure.",
+  },
+];
+
+const retrySteps = [
+  { label: "Delivery 1", detail: "consumer rejects (transient)" },
+  { label: "+ 2 s", detail: "delivery 2" },
+  { label: "+ 4 s", detail: "delivery 3" },
+  { label: "+ 6 s", detail: "delivery 4" },
+  { label: "+ 8 s", detail: "delivery 5" },
+  { label: "DLQ", detail: "reason delivery_limit" },
+];
+
+const gates = [
+  {
+    id: "G1",
+    title: "Delivery limit",
+    expected: "delivery-limit 4 dead-letters after exactly 5 deliveries",
+    observed:
+      "Exactly 5 deliveries with linear 2 / 4 / 6 / 8 s delays, then dead-lettered with reason delivery_limit.",
+    deviation: false,
+  },
+  {
+    id: "G2",
+    title: "Back-pressure",
+    expected: "A full queue nacks further publishes (count and byte limits)",
+    observed:
+      "Both limits nack. The count limit is approximate: exactly one message beyond max-length is accepted first. The test pins that overshoot.",
+    deviation: true,
+  },
+  {
+    id: "G3",
+    title: "At-least-once dead-lettering",
+    expected: "Dead letters are retained while the DLQ is full or unroutable",
+    observed:
+      "Held in the source queue (messages_dlx = 1) and not redelivered during the outage, then released with its original message id 156–169 s after recovery in probes. The dead-letter worker retries on a ≈180 s cycle; this is an observation, not a guaranteed bound.",
+    deviation: true,
+  },
+  {
+    id: "G4",
+    title: "Version & feature flags",
+    expected: "RabbitMQ 4.4.x with the stream_queue feature flag enabled",
+    observed: "Confirmed on the pinned RabbitMQ 4.4.1 image.",
+    deviation: false,
+  },
+  {
+    id: "G5",
+    title: "Effective policy",
+    expected: "Each queue runs exactly its committed policy, one Raft member",
+    observed: "All ten quorum queues matched their committed policies.",
+    deviation: false,
+  },
+  {
+    id: "G6",
+    title: "Configuration & message size",
+    expected: "Memory keys accepted; oversize publishes refused",
+    observed:
+      "Broker boots with the WAL and message-size caps; a 128 KiB + 1 byte publish is refused with PRECONDITION_FAILED and never queued.",
+    deviation: false,
+  },
+  {
+    id: "G7",
+    title: "Memory fit",
+    expected: "Broker stays below its 320 MiB watermark inside a 512 MiB limit",
+    observed:
+      "Peak 176.1 MiB (34 % of the limit), median 107 MiB, across the full test run.",
+    deviation: false,
+  },
+];
+
+const memoryBudget = [
+  { name: "PostgreSQL 18.7", limit: 384, measured: 44, kind: "Idle reading", note: "6 databases" },
+  { name: "RabbitMQ 4.4.1", limit: 512, measured: 176, kind: "Peak under test load", note: "full integration run" },
+  { name: "Valkey 9.2.1", limit: 64, measured: 4, kind: "Idle reading", note: "Compose stack" },
+];
+
+const findings = [
+  {
+    title: "A password character that stops the broker",
+    description:
+      "The admin password is interpolated into rabbitmq.conf. A non-ASCII character (€) made RabbitMQ 4.4 refuse to boot with a configuration datatype error. Broker passwords are now printable ASCII and validated by the provisioning script.",
+  },
+  {
+    title: "A health check that crashed the broker",
+    description:
+      "A CLI call run as root before boot creates the Erlang cookie root-owned, and the broker then crashes with eacces. Reproduced in isolation; health checks and provisioning now run the CLI as the rabbitmq user.",
+  },
+  {
+    title: "Tests that measured the wrong thing",
+    description:
+      "The first test broker ran without a memory limit, so a memory reading would have proved nothing. The test container now runs under the same 512 MiB limit as Compose, and a unit test keeps the two equal.",
+  },
+  {
+    title: "Documented behaviour, not assumed behaviour",
+    description:
+      "When observed behaviour differed from the specification, the assertion was never silently loosened. Each deviation was recorded, reviewed, and the specification updated to the measured behaviour.",
+  },
+];
+
+const security = [
+  "One RabbitMQ identity per service, with no tags and no shared credentials",
+  "Anchored-regex permissions; no application holds a wildcard grant",
+  "Explicit topic permissions on every exchange for every service",
+  "Only the order service may send saga commands",
+  "Passwords reach rabbitmqctl on standard input only, never as arguments",
+  "Provisioning reads every grant back and fails on any drift from the approved matrix",
+];
+
+const completed = [
+  "Maven multi-module foundation and pinned dependency versions",
+  "Docker Compose infrastructure within a measured memory budget",
+  "RabbitMQ topology, policies and least-privilege access control",
+  "Idempotent broker provisioning with read-back verification",
+  "Seven broker behaviour gates verified on RabbitMQ 4.4.1",
+  "Architecture decision records and documentation",
+];
+
+const inProgress = [
+  "Identity service and API gateway (authentication, RBAC, rate limiting)",
+  "Catalog service with caching and product events",
+  "Inventory service with reservation leases and concurrency guarantees",
+  "Order saga orchestration, payment and reconciliation",
+  "Observability, resilience testing, CI/CD and Kubernetes deployment",
+];
+
+const techStack = [
+  { category: "Language & Framework", technologies: ["Java 21", "Spring Boot 4.2", "Maven"] },
+  { category: "Messaging", technologies: ["RabbitMQ 4.4.1", "Quorum Queues", "AMQP 0-9-1"] },
+  { category: "Data", technologies: ["PostgreSQL 18.7", "Valkey 9.2.1"] },
+  { category: "Testing", technologies: ["JUnit", "Testcontainers", "Awaitility", "AssertJ"] },
+  { category: "Infrastructure", technologies: ["Docker Compose", "WSL2"] },
+];
+
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-sm uppercase tracking-widest text-blue-400">
+      {children}
+    </p>
+  );
+}
+
+export default function DistributedCommercePlatformProject() {
+  return (
+    <main className="min-h-screen bg-[#0B0D12] text-white">
+      <div className="mx-auto max-w-6xl px-6 py-12 md:py-20">
+
+        {/* NAVIGATION */}
+
+        <Link
+          href="/#projects"
+          className="inline-flex items-center gap-2 text-sm text-gray-400 transition hover:text-blue-400"
+        >
+          ← Back to Projects
+        </Link>
+
+        {/* HERO */}
+
+        <section className="mt-16">
+          <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/25 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-400" />
+            </span>
+            Active Engineering Build · Foundation Complete
+          </div>
+
+          <p className="mt-8 text-sm font-medium uppercase tracking-[0.25em] text-blue-400">
+            Featured Project · 02
+          </p>
+
+          <h1 className="mt-5 max-w-4xl text-4xl font-bold leading-tight tracking-tight md:text-6xl">
+            Distributed Commerce
+            <span className="block text-blue-400">
+              & Order Management Platform
+            </span>
+          </h1>
+
+          <p className="mt-8 max-w-3xl text-lg leading-8 text-gray-400">
+            A Java 21 and Spring Boot 4.2 microservices platform for placing,
+            cancelling and refunding orders, designed around orchestrated
+            sagas, a transactional outbox and RabbitMQ quorum queues, engineered to
+            run entirely on an 8 GB laptop with Docker capped at 4 GB. The
+            foundation and messaging layer are built and verified; the
+            business services are being built phase by phase.
+          </p>
+
+          <div className="mt-10 flex flex-wrap gap-3">
+            {[
+              "Distributed Systems",
+              "Backend Engineering",
+              "Event-Driven Architecture",
+              "Messaging Reliability",
+              "Resource-Constrained Design",
+            ].map((item) => (
+              <span
+                key={item}
+                className="rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm text-gray-300"
+              >
+                {item}
+              </span>
+            ))}
+          </div>
+
+          <div className="mt-10 flex flex-wrap gap-5">
+            <a
+              href={repositoryUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
+            >
+              View GitHub Repository ↗
+            </a>
+
+            <a
+              href={`${repositoryUrl}/blob/main/docs/adr/0003-quorum-queues-and-broker-managed-retry.md`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-6 py-3 text-sm font-semibold text-gray-300 transition hover:border-blue-400 hover:text-blue-400"
+            >
+              Messaging Decision Record ↗
+            </a>
+          </div>
+
+          <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {highlights.map((item) => (
+              <div
+                key={item.label}
+                className="rounded-2xl border border-white/10 bg-white/[0.03] p-6"
+              >
+                <p className="text-3xl font-bold tracking-tight text-blue-400">
+                  {item.value}
+                </p>
+                <p className="mt-3 text-sm leading-6 text-gray-400">
+                  {item.label}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* OVERVIEW */}
+
+        <section className="mt-24 grid gap-12 border-t border-white/10 pt-12 md:grid-cols-[1fr_2fr]">
+          <div>
+            <SectionLabel>01 / Overview</SectionLabel>
+            <h2 className="mt-4 text-3xl font-semibold">The Problem</h2>
+          </div>
+
+          <div>
+            <p className="text-lg leading-8 text-gray-400">
+              An order touches inventory, payment and notification, each
+              owned by a different service with its own database. Without
+              distributed transactions, a crash, a duplicate message or a
+              cancellation racing a payment can oversell stock, confirm an
+              order that is being cancelled, or leave captured funds on a
+              cancelled order.
+            </p>
+
+            <p className="mt-5 text-lg leading-8 text-gray-400">
+              The specification is written to rule those outcomes out, and
+              each planned guarantee (saga ownership, idempotent consumers,
+              no overselling) is paired in the specification with an acceptance
+              test that will be written in its phase and must pass before the
+              phase is complete. Today only the first layer is built: infrastructure whose
+              memory use is measured rather than assumed, and broker behaviour
+              verified by integration tests. The services are in progress.
+            </p>
+          </div>
+        </section>
+
+        {/* ARCHITECTURE */}
+
+        <section className="mt-20 border-t border-white/10 pt-12">
+          <SectionLabel>02 / Target Architecture</SectionLabel>
+
+          <h2 className="mt-4 text-3xl font-semibold">
+            Seven services, one orchestrator.
+          </h2>
+
+          <p className="mt-5 max-w-3xl leading-8 text-gray-400">
+            This is the specified design. The infrastructure layer below
+            (RabbitMQ, PostgreSQL, Valkey) is built and verified; the services
+            above it are being implemented phase by phase. Clients will reach
+            the services through an API gateway; state-changing work between
+            services travels over RabbitMQ as commands, replies and events,
+            with synchronous REST reserved for authenticated reads.
+          </p>
+
+          <div className="mt-10 rounded-3xl border border-white/10 bg-white/[0.02] p-6 md:p-10">
+            <p className="mb-6 text-center text-xs font-semibold uppercase tracking-widest text-gray-500">
+              Services: in progress · Infrastructure: built and verified
+            </p>
+            <div className="mx-auto max-w-md rounded-xl border border-blue-400/30 bg-blue-400/[0.06] px-6 py-4 text-center">
+              <p className="font-semibold text-white">API Gateway</p>
+              <p className="mt-1 text-xs text-gray-400">
+                JWT validation · rate limiting · correlation IDs
+              </p>
+            </div>
+
+            <div className="mx-auto h-8 w-px bg-blue-400/30" />
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {services.slice(1).map((service) => (
+                <div
+                  key={service.name}
+                  className={`rounded-xl border p-4 ${
+                    service.name === "Order"
+                      ? "border-blue-400/40 bg-blue-400/[0.07]"
+                      : "border-white/10 bg-white/[0.03]"
+                  }`}
+                >
+                  <p className="font-semibold text-white">{service.name}</p>
+                  <p className="mt-1 text-xs leading-5 text-gray-400">
+                    {service.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mx-auto h-8 w-px bg-blue-400/30" />
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="rounded-xl border border-orange-400/25 bg-orange-400/[0.05] p-4 md:col-span-1">
+                <p className="font-semibold text-orange-200">RabbitMQ 4.4.1</p>
+                <p className="mt-1 text-xs leading-5 text-gray-400">
+                  4 exchanges · 10 quorum queues · broker-managed retry
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-400/25 bg-sky-400/[0.05] p-4 md:col-span-1">
+                <p className="font-semibold text-sky-200">PostgreSQL 18.7</p>
+                <p className="mt-1 text-xs leading-5 text-gray-400">
+                  One instance · six databases · one owner role each
+                </p>
+              </div>
+              <div className="rounded-xl border border-rose-400/25 bg-rose-400/[0.05] p-4 md:col-span-1">
+                <p className="font-semibold text-rose-200">Valkey 9.2.1</p>
+                <p className="mt-1 text-xs leading-5 text-gray-400">
+                  Caching · rate limiting
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            {principles.map((item) => (
+              <article
+                key={item.number}
+                className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 transition hover:border-blue-400/40"
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm font-semibold text-blue-400">
+                    {item.number}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      item.status === "Designed"
+                        ? "border-white/15 bg-white/5 text-gray-400"
+                        : "border-green-500/20 bg-green-500/10 text-green-400"
+                    }`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+                <h3 className="mt-5 text-xl font-semibold">{item.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-gray-400">
+                  {item.description}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* MESSAGING */}
+
+        <section className="mt-20 border-t border-white/10 pt-12">
+          <SectionLabel>03 / Messaging Reliability</SectionLabel>
+
+          <h2 className="mt-4 text-3xl font-semibold">
+            Retries the broker owns.
+          </h2>
+
+          <p className="mt-5 max-w-3xl leading-8 text-gray-400">
+            Every queue is a durable quorum queue configured by
+            administrator-only policies. A consumer either acknowledges a
+            message or rejects it. A transient failure is redelivered with a
+            linear, capped delay; a permanent failure is dead-lettered at
+            once. Dead-lettering is configured as at-least-once. In the
+            full-DLQ and unroutable-DLQ tests, a rejected message stayed in its
+            source queue until the dead-letter queue could accept it.
+          </p>
+
+          <div className="mt-10 rounded-2xl border border-white/10 bg-white/[0.02] p-6 md:p-8">
+            <p className="text-xs font-semibold uppercase tracking-widest text-gray-500">
+              Transient failure, delivery-limit 4
+            </p>
+
+            <ol className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {retrySteps.map((step, index) => (
+                <li
+                  key={step.label}
+                  className={`rounded-xl border p-4 ${
+                    index === retrySteps.length - 1
+                      ? "border-yellow-500/30 bg-yellow-500/[0.06]"
+                      : "border-blue-400/20 bg-blue-400/[0.04]"
+                  }`}
+                >
+                  <p
+                    className={`text-lg font-bold ${
+                      index === retrySteps.length - 1
+                        ? "text-yellow-300"
+                        : "text-blue-300"
+                    }`}
+                  >
+                    {step.label}
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-gray-400">
+                    {step.detail}
+                  </p>
+                </li>
+              ))}
+            </ol>
+
+            <p className="mt-6 text-sm leading-7 text-gray-500">
+              Retry delay = min(2 s × delivery count, 8 s), about 20 seconds
+              from first failure to parking, as measured in gate G1. Longer
+              outages are left to saga-level recovery, which is planned for the
+              order service rather than built yet.
+            </p>
+          </div>
+        </section>
+
+        {/* VERIFICATION GATES */}
+
+        <section className="mt-20 border-t border-white/10 pt-12">
+          <SectionLabel>04 / Verification</SectionLabel>
+
+          <h2 className="mt-4 text-3xl font-semibold">
+            Seven gates, measured on the real broker.
+          </h2>
+
+          <p className="mt-5 max-w-3xl leading-8 text-gray-400">
+            The retry design depends on broker behaviour the RabbitMQ
+            documentation does not fully pin down. Before any service relies
+            on it, each behaviour was turned into an integration test and run
+            against the pinned RabbitMQ 4.4.1 image with Testcontainers.
+          </p>
+
+          <div className="mt-10 overflow-hidden rounded-2xl border border-white/10">
+            {gates.map((gate, index) => (
+              <div
+                key={gate.id}
+                className={`grid gap-4 p-6 md:grid-cols-[auto_1fr_1.4fr] md:items-start ${
+                  index !== 0 ? "border-t border-white/10" : ""
+                } ${index % 2 === 0 ? "bg-white/[0.02]" : ""}`}
+              >
+                <div className="flex items-center gap-3 md:w-40">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-400/30 bg-blue-400/5 text-sm font-semibold text-blue-400">
+                    {gate.id}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      gate.deviation
+                        ? "border-yellow-500/25 bg-yellow-500/10 text-yellow-300"
+                        : "border-green-500/20 bg-green-500/10 text-green-400"
+                    }`}
+                  >
+                    {gate.deviation ? "Passed · noted" : "Passed"}
+                  </span>
+                </div>
+
+                <div>
+                  <h3 className="font-semibold text-white">{gate.title}</h3>
+                  <p className="mt-1 text-sm leading-6 text-gray-500">
+                    {gate.expected}
+                  </p>
+                </div>
+
+                <p className="text-sm leading-6 text-gray-400">
+                  {gate.observed}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-8 rounded-xl border border-yellow-500/20 bg-yellow-500/[0.04] p-6">
+            <h3 className="font-semibold text-yellow-300">
+              Recorded deviations
+            </h3>
+            <p className="mt-3 text-sm leading-7 text-gray-400">
+              Two gates passed with behaviour that differed from the original
+              assumption: a one-message overshoot of the queue limit, and a
+              dead-letter release delay of 156–169 s after recovery. In the
+              tested conditions neither dropped a message: an overflow publish
+              is refused back to the publisher, and the dead letter stayed in
+              its source queue until it could be delivered. Both were documented
+              in the specification and covered by tests, so a change in the
+              overshoot or a dead letter that is not retained fails the build.
+            </p>
+          </div>
+        </section>
+
+        {/* MEMORY BUDGET */}
+
+        <section className="mt-20 grid gap-12 border-t border-white/10 pt-12 md:grid-cols-[1fr_2fr]">
+          <div>
+            <SectionLabel>05 / Resource Budget</SectionLabel>
+            <h2 className="mt-4 text-3xl font-semibold">
+              Built for an 8 GB laptop.
+            </h2>
+            <p className="mt-5 leading-8 text-gray-400">
+              Docker runs in a WSL2 VM capped at 4 GB. Every container has a
+              hard memory limit, and each limit is checked against real
+              measurements.
+            </p>
+          </div>
+
+          <div>
+            <div className="space-y-6">
+              {memoryBudget.map((item) => (
+                <div key={item.name}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h3 className="font-semibold text-white">{item.name}</h3>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                          item.kind.startsWith("Peak")
+                            ? "border-blue-400/30 bg-blue-400/10 text-blue-300"
+                            : "border-white/15 bg-white/5 text-gray-400"
+                        }`}
+                      >
+                        {item.kind}
+                      </span>
+                    </div>
+                    <p className="text-sm text-gray-400">
+                      <span className="font-semibold text-blue-300">
+                        {item.measured} MiB
+                      </span>{" "}
+                      of {item.limit} MiB · {item.note}
+                    </p>
+                  </div>
+                  <div
+                    className="mt-3 h-3 overflow-hidden rounded-full bg-white/[0.06]"
+                    role="img"
+                    aria-label={`${item.name}, ${item.kind.toLowerCase()}: ${item.measured} of ${item.limit} MiB`}
+                  >
+                    <div
+                      className="h-full rounded-full bg-blue-500"
+                      style={{ width: `${(item.measured / item.limit) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-8 grid gap-4 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+                <p className="text-2xl font-bold text-blue-400">960 MiB</p>
+                <p className="mt-2 text-xs leading-5 text-gray-400">
+                  Infrastructure limits combined
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+                <p className="text-2xl font-bold text-blue-400">320 MiB</p>
+                <p className="mt-2 text-xs leading-5 text-gray-400">
+                  RabbitMQ watermark, never approached
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+                <p className="text-2xl font-bold text-blue-400">32 MB</p>
+                <p className="mt-2 text-xs leading-5 text-gray-400">
+                  Raft write-ahead log cap
+                </p>
+              </div>
+            </div>
+
+            <p className="mt-6 text-sm leading-7 text-gray-500">
+              The RabbitMQ peak was sampled with docker stats every few
+              seconds through the full integration run, including one queue
+              filled to its 32 MiB byte cap and another to its 20 000-message
+              cap. PostgreSQL and Valkey figures are idle readings of the
+              Compose stack.
+            </p>
+          </div>
+        </section>
+
+        {/* SECURITY */}
+
+        <section className="mt-20 grid gap-12 border-t border-white/10 pt-12 md:grid-cols-[1fr_2fr]">
+          <div>
+            <SectionLabel>06 / Broker Security</SectionLabel>
+            <h2 className="mt-4 text-3xl font-semibold">
+              Least privilege, verified.
+            </h2>
+          </div>
+
+          <div>
+            <p className="leading-8 text-gray-400">
+              The broker permission matrix is a reviewed artefact. A
+              258-case authorization test suite exercises each service identity
+              against the exchanges and queues it may and may not use, and provisioning refuses to
+              finish if the live broker differs from the matrix.
+            </p>
+
+            <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+              {security.map((item) => (
+                <li
+                  key={item}
+                  className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.025] p-4 text-sm leading-6 text-gray-400"
+                >
+                  <span className="mt-0.5 text-blue-400">↗</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* FINDINGS */}
+
+        <section className="mt-20 border-t border-white/10 pt-12">
+          <SectionLabel>07 / Engineering Findings</SectionLabel>
+
+          <h2 className="mt-4 text-3xl font-semibold">
+            What the real broker taught us.
+          </h2>
+
+          <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            {findings.map((finding) => (
+              <article
+                key={finding.title}
+                className="rounded-2xl border border-white/10 bg-white/[0.03] p-6"
+              >
+                <h3 className="text-lg font-semibold">{finding.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-gray-400">
+                  {finding.description}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* TECHNOLOGY */}
+
+        <section className="mt-20 grid gap-12 border-t border-white/10 pt-12 md:grid-cols-[1fr_2fr]">
+          <div>
+            <SectionLabel>08 / Technology</SectionLabel>
+            <h2 className="mt-4 text-3xl font-semibold">Technology Stack</h2>
+          </div>
+
+          <div className="space-y-6">
+            {techStack.map((group) => (
+              <div key={group.category}>
+                <h3 className="mb-3 text-sm font-semibold text-gray-300">
+                  {group.category}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {group.technologies.map((technology) => (
+                    <span
+                      key={technology}
+                      className="rounded-lg border border-blue-400/20 bg-blue-400/5 px-4 py-2 text-sm text-blue-200"
+                    >
+                      {technology}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* STATUS */}
+
+        <section className="mt-20 rounded-3xl border border-white/10 bg-white/[0.025] p-8 md:p-12">
+          <SectionLabel>09 / Current Status</SectionLabel>
+
+          <h2 className="mt-4 text-3xl font-semibold">
+            Engineering honestly.
+          </h2>
+
+          <p className="mt-5 max-w-3xl leading-8 text-gray-400">
+            This is an active build. The foundation, infrastructure and
+            messaging layer are complete and verified. The business services
+            are being delivered in phases, each reviewed and tested before the
+            next begins.
+          </p>
+
+          <div className="mt-8 grid gap-4 sm:grid-cols-2">
+            <div className="rounded-xl border border-green-500/20 bg-green-500/[0.04] p-6">
+              <h3 className="font-semibold text-green-400">Completed</h3>
+              <ul className="mt-4 space-y-3 text-sm leading-6 text-gray-400">
+                {completed.map((item) => (
+                  <li key={item}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-blue-500/20 bg-blue-500/[0.04] p-6">
+              <h3 className="font-semibold text-blue-300">In Progress</h3>
+              <ul className="mt-4 space-y-3 text-sm leading-6 text-gray-400">
+                {inProgress.map((item) => (
+                  <li key={item}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        {/* SOURCE CODE */}
+
+        <section className="mt-20 rounded-3xl border border-blue-400/20 bg-blue-400/[0.05] p-8 md:p-12">
+          <SectionLabel>10 / Explore the Build</SectionLabel>
+
+          <h2 className="mt-4 text-3xl font-semibold">
+            Follow the engineering.
+          </h2>
+
+          <p className="mt-5 max-w-2xl leading-8 text-gray-400">
+            The repository contains the specification, architecture decision
+            records, infrastructure, broker configuration and the tests behind
+            every figure on this page.
+          </p>
+
+          <div className="mt-8 flex flex-wrap gap-4">
+            <a
+              href={repositoryUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
+            >
+              Explore GitHub Repository ↗
+            </a>
+
+            <Link
+              href="/#projects"
+              className="rounded-lg border border-white/15 px-6 py-3 text-sm font-semibold text-gray-300 transition hover:border-blue-400 hover:text-blue-400"
+            >
+              Back to Portfolio
+            </Link>
+          </div>
+        </section>
+
+        {/* FOOTER NAVIGATION */}
+
+        <div className="mt-16 border-t border-white/10 pt-8">
+          <Link
+            href="/#projects"
+            className="text-sm text-blue-400 transition hover:text-blue-300"
+          >
+            ← Explore more projects
+          </Link>
+        </div>
+
+      </div>
+    </main>
+  );
+}

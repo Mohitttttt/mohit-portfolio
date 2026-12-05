@@ -10,6 +10,7 @@ type Project = {
   status: string;
   featured: boolean;
   githubUrl?: string;
+  caseStudyUrl?: string;
 };
 
 const projects: Project[] = [
@@ -46,30 +47,34 @@ const projects: Project[] = [
     featured: true,
     githubUrl:
       "https://github.com/Mohitttttt/enterprise-ai-knowledge-platform",
+    caseStudyUrl: "/projects/enterprise-ai-knowledge-platform",
   },
   {
     number: "02",
     category: "BACKEND ENGINEERING · DISTRIBUTED SYSTEMS",
-    title: "Distributed E-Commerce Backend System",
+    title: "Distributed Commerce & Order Management Platform",
     description:
-      "A planned backend engineering project exploring how e-commerce applications manage customers, products, inventory and orders through reliable services and event-driven communication.",
+      "A Java 21 and Spring Boot 4.2 microservices platform for orders, inventory and payments, designed around orchestrated sagas, a transactional outbox and RabbitMQ quorum queues with broker-managed retry. Designed and measured to run on an 8 GB laptop with Docker capped at 4 GB. Foundation and messaging layer complete; services are being built phase by phase.",
     technologies: [
-      "Java",
-      "Spring Boot",
-      "PostgreSQL",
-      "Redis",
-      "RabbitMQ",
+      "Java 21",
+      "Spring Boot 4.2",
+      "RabbitMQ 4.4.1",
+      "PostgreSQL 18.7",
+      "Valkey 9.2.1",
       "Docker",
+      "Testcontainers",
       "JUnit",
     ],
     highlights: [
-      "Authentication and order management",
-      "Inventory and transaction handling",
-      "Event-driven architecture",
-      "Caching and integration testing",
+      "Designed: orchestrated sagas with generation fencing",
+      "Built: quorum queues with broker-managed delayed retry",
+      "Seven broker behaviour gates verified on RabbitMQ 4.4.1",
+      "Measured 960 MiB infrastructure memory budget",
     ],
-    status: "Planned",
+    status: "In Progress",
     featured: false,
+    githubUrl: "https://github.com/Mohitttttt/distributed-commerce-platform",
+    caseStudyUrl: "/projects/distributed-commerce-platform",
   },
   {
     number: "03",
@@ -145,7 +150,12 @@ const projects: Project[] = [
 ];
 
 function ProjectCard({ project }: { project: Project }) {
-  const isImplemented = project.status === "Implemented";
+  const statusStyle =
+    project.status === "Implemented"
+      ? "border-green-500/20 bg-green-500/10 text-green-400"
+      : project.status === "In Progress"
+        ? "border-blue-500/25 bg-blue-500/10 text-blue-300"
+        : "border-yellow-500/20 bg-yellow-500/10 text-yellow-400";
 
   return (
     <article
@@ -159,11 +169,7 @@ function ProjectCard({ project }: { project: Project }) {
         </span>
 
         <span
-          className={`rounded-full border px-3 py-1 text-xs font-medium ${
-            isImplemented
-              ? "border-green-500/20 bg-green-500/10 text-green-400"
-              : "border-yellow-500/20 bg-yellow-500/10 text-yellow-400"
-          }`}
+          className={`rounded-full border px-3 py-1 text-xs font-medium ${statusStyle}`}
         >
           {project.status}
         </span>
@@ -219,14 +225,16 @@ function ProjectCard({ project }: { project: Project }) {
           ))}
         </div>
 
-        {project.featured && (
+        {(project.caseStudyUrl || project.githubUrl) && (
           <div className="mt-7 flex flex-wrap items-center gap-6">
-            <Link
-              href="/projects/enterprise-ai-knowledge-platform"
-              className="inline-flex items-center gap-2 text-sm font-semibold text-blue-400 transition hover:gap-3 hover:text-blue-300"
-            >
-              Explore Project <span>↗</span>
-            </Link>
+            {project.caseStudyUrl && (
+              <Link
+                href={project.caseStudyUrl}
+                className="inline-flex items-center gap-2 text-sm font-semibold text-blue-400 transition hover:gap-3 hover:text-blue-300"
+              >
+                Explore Project <span>↗</span>
+              </Link>
+            )}
 
             {project.githubUrl && (
               <a
