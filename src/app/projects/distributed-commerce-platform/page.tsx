@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 const highlights = [
   { value: "7 / 7", label: "Broker verification gates passed" },
   { value: "176 MiB", label: "Peak RabbitMQ memory under a 512 MiB limit" },
-  { value: "960 MiB", label: "Total infrastructure memory budget" },
+  { value: "20 / 80", label: "Concurrent orders reserved against 20 units: none oversold" },
   { value: "278", label: "Broker integration and authorization tests" },
 ];
 
@@ -37,14 +37,14 @@ const principles = [
     status: "Designed",
     title: "Orchestrated Sagas, Not 2PC",
     description:
-      "The order service will orchestrate placement, cancellation and refund. Every command is specified to carry a monotonic per-order saga generation that participants check, so ownership of an order is explicit at every moment.",
+      "The order service will orchestrate placement, cancellation and refund. Every command carries a monotonic per-order saga generation that participants check, so ownership of an order is explicit at every moment. The participant side is built and race-tested in Inventory; the orchestrator is next.",
   },
   {
     number: "02",
-    status: "Designed",
+    status: "Implemented",
     title: "Transactional Outbox",
     description:
-      "State changes and outgoing messages will commit in one local transaction. A relay will publish with publisher confirms and treat any nack, return or timeout as not published, to be retried.",
+      "State changes and outgoing messages commit in one local transaction. A shared relay publishes with publisher confirms and treats any nack, return or timeout as not published, to be retried. Consumers deduplicate in the same transaction as their effect.",
   },
   {
     number: "03",
@@ -173,13 +173,15 @@ const completed = [
   "Idempotent broker provisioning with read-back verification",
   "Seven broker behaviour gates verified on RabbitMQ 4.4.1",
   "Architecture decision records and documentation",
+  "Identity service and API gateway: JWT, JWKS, RBAC, rate limiting, service-to-service tokens",
+  "Catalog service with Valkey caching and a transactional outbox relay",
+  "Inventory service: reservation leases, generation fencing, receipts, no-oversell under concurrency",
+  "Shared idempotent message consumer with broker-managed retry",
 ];
 
 const inProgress = [
-  "Identity service and API gateway (authentication, RBAC, rate limiting)",
-  "Catalog service with caching and product events",
-  "Inventory service with reservation leases and concurrency guarantees",
-  "Order saga orchestration, payment and reconciliation",
+  "Order saga orchestration (next phase)",
+  "Payment with reconciliation, and notification delivery",
   "Observability, resilience testing, CI/CD and Kubernetes deployment",
 ];
 
@@ -240,8 +242,9 @@ export default function DistributedCommercePlatformProject() {
             cancelling and refunding orders, designed around orchestrated
             sagas, a transactional outbox and RabbitMQ quorum queues, engineered to
             run entirely on an 8 GB laptop with Docker capped at 4 GB. The
-            foundation and messaging layer are built and verified; the
-            business services are being built phase by phase.
+            foundation, Identity, the API gateway, Catalog and Inventory are
+            built and verified; the order saga, payment and notification are
+            next.
           </p>
 
           <div className="mt-10 flex flex-wrap gap-3">
@@ -321,9 +324,11 @@ export default function DistributedCommercePlatformProject() {
               each planned guarantee (saga ownership, idempotent consumers,
               no overselling) is paired in the specification with an acceptance
               test that will be written in its phase and must pass before the
-              phase is complete. Today only the first layer is built: infrastructure whose
-              memory use is measured rather than assumed, and broker behaviour
-              verified by integration tests. The services are in progress.
+              phase is complete. Built so far: infrastructure whose memory use is
+              measured rather than assumed, broker behaviour verified by
+              integration tests, and the Identity, Catalog and Inventory services,
+              including the no-oversell test run with 80 concurrent orders. The order
+              saga that ties them together is not built yet.
             </p>
           </div>
         </section>
@@ -338,9 +343,10 @@ export default function DistributedCommercePlatformProject() {
           </h2>
 
           <p className="mt-5 max-w-3xl leading-8 text-gray-400">
-            This is the specified design. The infrastructure layer below
-            (RabbitMQ, PostgreSQL, Valkey) is built and verified; the services
-            above it are being implemented phase by phase. Clients will reach
+            This is the specified design. The infrastructure layer
+            (RabbitMQ, PostgreSQL, Valkey), the gateway, Identity, Catalog and
+            Inventory are built and verified; Order, Payment and Notification
+            are being implemented phase by phase. Clients will reach
             the services through an API gateway; state-changing work between
             services travels over RabbitMQ as commands, replies and events,
             with synchronous REST reserved for authenticated reads.
@@ -348,7 +354,7 @@ export default function DistributedCommercePlatformProject() {
 
           <div className="mt-10 rounded-3xl border border-white/10 bg-white/[0.02] p-6 md:p-10">
             <p className="mb-6 text-center text-xs font-semibold uppercase tracking-widest text-gray-500">
-              Services: in progress · Infrastructure: built and verified
+              Gateway, Identity, Catalog, Inventory: built · Order, Payment, Notification: in progress
             </p>
             <div className="mx-auto max-w-md rounded-xl border border-blue-400/30 bg-blue-400/[0.06] px-6 py-4 text-center">
               <p className="font-semibold text-white">API Gateway</p>
@@ -738,10 +744,10 @@ export default function DistributedCommercePlatformProject() {
           </h2>
 
           <p className="mt-5 max-w-3xl leading-8 text-gray-400">
-            This is an active build. The foundation, infrastructure and
-            messaging layer are complete and verified. The business services
-            are being delivered in phases, each reviewed and tested before the
-            next begins.
+            This is an active build: four of eleven delivery phases are
+            complete. Each phase is reviewed and tested against real
+            PostgreSQL, Valkey and RabbitMQ before the next begins. Orders do
+            not yet flow end to end; that arrives with the order saga.
           </p>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">

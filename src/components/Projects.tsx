@@ -54,7 +54,7 @@ const projects: Project[] = [
     category: "BACKEND ENGINEERING · DISTRIBUTED SYSTEMS",
     title: "Distributed Commerce & Order Management Platform",
     description:
-      "A Java 21 and Spring Boot 4.2 microservices platform for orders, inventory and payments, designed around orchestrated sagas, a transactional outbox and RabbitMQ quorum queues with broker-managed retry. Designed and measured to run on an 8 GB laptop with Docker capped at 4 GB. Foundation and messaging layer complete; services are being built phase by phase.",
+      "A Java 21 and Spring Boot 4.2 microservices platform for orders, inventory and payments, designed around orchestrated sagas, a transactional outbox and RabbitMQ quorum queues with broker-managed retry. Designed and measured to run on an 8 GB laptop with Docker capped at 4 GB. Foundation, Identity, gateway, Catalog and Inventory built and tested; the order saga, payment and notification are next.",
     technologies: [
       "Java 21",
       "Spring Boot 4.2",
