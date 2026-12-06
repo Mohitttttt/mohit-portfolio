@@ -8,17 +8,17 @@ const repositoryUrl =
 export const metadata: Metadata = {
   title: "Distributed Commerce & Order Management Platform",
   description:
-    "Case study of an active Java 21 / Spring Boot microservices build: orchestrated sagas, transactional outbox, RabbitMQ 4.4.1 quorum queues with broker-managed retry, verified against seven broker behaviour gates inside a 4 GB Docker memory budget.",
+    "Case study of an active Java 21 / Spring Boot microservices build: generation-fenced order sagas, payment reconciliation, idempotent notification delivery, transactional outbox and RabbitMQ 4.4.1 quorum queues with broker-managed retry, inside a 4 GB Docker memory budget.",
   alternates: {
     canonical: "/projects/distributed-commerce-platform",
   },
 };
 
 const highlights = [
-  { value: "7 / 7", label: "Broker verification gates passed" },
-  { value: "176 MiB", label: "Peak RabbitMQ memory under a 512 MiB limit" },
+  { value: "7 / 11", label: "Delivery phases complete, each reviewed before the next" },
+  { value: "3.8 M", label: "Reconciliation decision cases checked exhaustively" },
   { value: "20 / 80", label: "Concurrent orders reserved against 20 units: none oversold" },
-  { value: "278", label: "Broker integration and authorization tests" },
+  { value: "226 MiB", label: "Peak RabbitMQ memory across all test runs, 512 MiB limit" },
 ];
 
 const services = [
@@ -26,18 +26,18 @@ const services = [
   { name: "Identity", detail: "Users · service clients · JWKS" },
   { name: "Catalog", detail: "Products · cache · product events" },
   { name: "Inventory", detail: "Stock · reservations with leases" },
-  { name: "Order", detail: "Saga orchestrator · state machine" },
-  { name: "Payment", detail: "Authorize · capture · void · refund" },
-  { name: "Notification", detail: "Event consumers · delivery" },
+  { name: "Order", detail: "Saga orchestrator · handoff · reconciliation" },
+  { name: "Payment", detail: "Authorize · capture · void · refund · fencing" },
+  { name: "Notification", detail: "One per event · retry · DLQ · Mailpit" },
 ];
 
 const principles = [
   {
     number: "01",
-    status: "Designed",
+    status: "Implemented",
     title: "Orchestrated Sagas, Not 2PC",
     description:
-      "The order service will orchestrate placement, cancellation and refund. Every command carries a monotonic per-order saga generation that participants check, so ownership of an order is explicit at every moment. The participant side is built and race-tested in Inventory; the orchestrator is next.",
+      "The order service orchestrates placement, cancellation and refund. Every command carries a monotonic per-order saga generation; Inventory and Payment fence each new generation before any business command, so a stale command changes nothing. A cancellation racing a payment hands off in one locked transaction: 30 orders, each raced by three triggers, produced exactly one cancellation each.",
   },
   {
     number: "02",
@@ -59,6 +59,20 @@ const principles = [
     title: "Broker-Managed Retry",
     description:
       "Consumers only settle messages. The broker owns delayed redelivery, the delivery limit and dead-lettering, so no application needs write access to retry or parking infrastructure.",
+  },
+  {
+    number: "05",
+    status: "Implemented",
+    title: "Reconciliation, Never Guessing",
+    description:
+      "When a reply is lost, the order service asks both participants for their receipts and accepts an outcome only from an exact match. Every cell of the decision matrices is a pure function, checked against over 3.8 million enumerated cases. Operator actions are idempotent and commit atomically with their audit record.",
+  },
+  {
+    number: "06",
+    status: "Implemented",
+    title: "One Notification per Event",
+    description:
+      "Notification consumes order outcomes, registrations and reconciliation cases. A redelivered event is skipped, a sent email is never sent again, transient SMTP failures are retried by the broker, and an event that keeps failing is parked in a dead-letter queue after five deliveries.",
   },
 ];
 
@@ -129,8 +143,8 @@ const gates = [
 ];
 
 const memoryBudget = [
-  { name: "PostgreSQL 18.7", limit: 384, measured: 44, kind: "Idle reading", note: "6 databases" },
-  { name: "RabbitMQ 4.4.1", limit: 512, measured: 176, kind: "Peak under test load", note: "full integration run" },
+  { name: "PostgreSQL 18.7", limit: 384, measured: 94, kind: "Peak under test load", note: "inventory concurrency suite" },
+  { name: "RabbitMQ 4.4.1", limit: 512, measured: 226, kind: "Peak under test load", note: "notification retry and DLQ suite" },
   { name: "Valkey 9.2.1", limit: 64, measured: 4, kind: "Idle reading", note: "Compose stack" },
 ];
 
@@ -155,6 +169,16 @@ const findings = [
     description:
       "When observed behaviour differed from the specification, the assertion was never silently loosened. Each deviation was recorded, reviewed, and the specification updated to the measured behaviour.",
   },
+  {
+    title: "A refund that outlived its saga",
+    description:
+      "Review found that a pending refund could still settle after a newer saga had fenced the order. Payment now holds such a refund, and the successor saga's refund command adopts it, so money moves once and only under the current owner. Both lock orders are tested.",
+  },
+  {
+    title: "A test JVM that exhausted the laptop",
+    description:
+      "An unbounded test fork defaulted to a quarter of host RAM and ran the 8 GB laptop out of native memory. Every forked test JVM is now capped at 640 MiB and Maven at 384 MiB, and suites run one module at a time with containers torn down in between.",
+  },
 ];
 
 const security = [
@@ -162,6 +186,7 @@ const security = [
   "Anchored-regex permissions; no application holds a wildcard grant",
   "Explicit topic permissions on every exchange for every service",
   "Only the order service may send saga commands",
+  "Notification may publish nothing; identity only its registration event",
   "Passwords reach rabbitmqctl on standard input only, never as arguments",
   "Provisioning reads every grant back and fails on any drift from the approved matrix",
 ];
@@ -177,12 +202,15 @@ const completed = [
   "Catalog service with Valkey caching and a transactional outbox relay",
   "Inventory service: reservation leases, generation fencing, receipts, no-oversell under concurrency",
   "Shared idempotent message consumer with broker-managed retry",
+  "Order saga orchestrator: fencing, handoff, compensation, deadlines",
+  "Payment service with receipt-based reconciliation and operator actions",
+  "Notification service: once per event, broker retry, DLQ, Mailpit",
 ];
 
 const inProgress = [
-  "Order saga orchestration (next phase)",
-  "Payment with reconciliation, and notification delivery",
-  "Observability, resilience testing, CI/CD and Kubernetes deployment",
+  "Observability: metrics, traces and dashboards (next phase)",
+  "Resilience hardening and failure-injection testing",
+  "CI/CD pipeline, then Kubernetes and Helm deployment",
 ];
 
 const techStack = [
@@ -190,7 +218,7 @@ const techStack = [
   { category: "Messaging", technologies: ["RabbitMQ 4.4.1", "Quorum Queues", "AMQP 0-9-1"] },
   { category: "Data", technologies: ["PostgreSQL 18.7", "Valkey 9.2.1"] },
   { category: "Testing", technologies: ["JUnit", "Testcontainers", "Awaitility", "AssertJ"] },
-  { category: "Infrastructure", technologies: ["Docker Compose", "WSL2"] },
+  { category: "Infrastructure", technologies: ["Docker Compose", "WSL2", "Flyway", "Mailpit"] },
 ];
 
 function SectionLabel({ children }: { children: ReactNode }) {
@@ -223,7 +251,7 @@ export default function DistributedCommercePlatformProject() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-400" />
             </span>
-            Active Engineering Build · Foundation Complete
+            Active Engineering Build · Phases 0–6 Complete
           </div>
 
           <p className="mt-8 text-sm font-medium uppercase tracking-[0.25em] text-blue-400">
@@ -241,10 +269,11 @@ export default function DistributedCommercePlatformProject() {
             A Java 21 and Spring Boot 4.2 microservices platform for placing,
             cancelling and refunding orders, designed around orchestrated
             sagas, a transactional outbox and RabbitMQ quorum queues, engineered to
-            run entirely on an 8 GB laptop with Docker capped at 4 GB. The
-            foundation, Identity, the API gateway, Catalog and Inventory are
-            built and verified; the order saga, payment and notification are
-            next.
+            run entirely on an 8 GB laptop with Docker capped at 4 GB. All
+            seven services are built and integration-tested: the order saga
+            orchestrator, payment with reconciliation, and notification
+            delivery. Observability, resilience testing, CI/CD and Kubernetes
+            are next.
           </p>
 
           <div className="mt-10 flex flex-wrap gap-3">
@@ -321,14 +350,16 @@ export default function DistributedCommercePlatformProject() {
 
             <p className="mt-5 text-lg leading-8 text-gray-400">
               The specification is written to rule those outcomes out, and
-              each planned guarantee (saga ownership, idempotent consumers,
-              no overselling) is paired in the specification with an acceptance
-              test that will be written in its phase and must pass before the
-              phase is complete. Built so far: infrastructure whose memory use is
+              each guarantee (saga ownership, idempotent consumers, no
+              overselling) is paired with an acceptance test that must pass
+              before its phase is complete. For phases 0–6 those tests are
+              written and passing; the remaining phases add theirs as they are
+              built. Built so far: infrastructure whose memory use is
               measured rather than assumed, broker behaviour verified by
-              integration tests, and the Identity, Catalog and Inventory services,
-              including the no-oversell test run with 80 concurrent orders. The order
-              saga that ties them together is not built yet.
+              integration tests, and all seven services, including the
+              no-oversell test with 80 concurrent orders, cancellation races
+              resolved by a single handoff, reconciliation of lost replies, and
+              notifications delivered once per event.
             </p>
           </div>
         </section>
@@ -336,25 +367,23 @@ export default function DistributedCommercePlatformProject() {
         {/* ARCHITECTURE */}
 
         <section className="mt-20 border-t border-white/10 pt-12">
-          <SectionLabel>02 / Target Architecture</SectionLabel>
+          <SectionLabel>02 / Architecture</SectionLabel>
 
           <h2 className="mt-4 text-3xl font-semibold">
             Seven services, one orchestrator.
           </h2>
 
           <p className="mt-5 max-w-3xl leading-8 text-gray-400">
-            This is the specified design. The infrastructure layer
-            (RabbitMQ, PostgreSQL, Valkey), the gateway, Identity, Catalog and
-            Inventory are built and verified; Order, Payment and Notification
-            are being implemented phase by phase. Clients will reach
-            the services through an API gateway; state-changing work between
-            services travels over RabbitMQ as commands, replies and events,
-            with synchronous REST reserved for authenticated reads.
+            The infrastructure layer (RabbitMQ, PostgreSQL, Valkey) and all
+            seven services are built and verified service by service. Clients
+            reach the services through an API gateway; state-changing work
+            between services travels over RabbitMQ as commands, replies and
+            events, with synchronous REST reserved for authenticated reads.
           </p>
 
           <div className="mt-10 rounded-3xl border border-white/10 bg-white/[0.02] p-6 md:p-10">
             <p className="mb-6 text-center text-xs font-semibold uppercase tracking-widest text-gray-500">
-              Gateway, Identity, Catalog, Inventory: built · Order, Payment, Notification: in progress
+              All seven services built and integration-tested
             </p>
             <div className="mx-auto max-w-md rounded-xl border border-blue-400/30 bg-blue-400/[0.06] px-6 py-4 text-center">
               <p className="font-semibold text-white">API Gateway</p>
@@ -489,8 +518,8 @@ export default function DistributedCommercePlatformProject() {
             <p className="mt-6 text-sm leading-7 text-gray-500">
               Retry delay = min(2 s × delivery count, 8 s), about 20 seconds
               from first failure to parking, as measured in gate G1. Longer
-              outages are left to saga-level recovery, which is planned for the
-              order service rather than built yet.
+              outages are left to saga-level recovery: deadlines, re-issued
+              commands and reconciliation in the order service.
             </p>
           </div>
         </section>
@@ -640,11 +669,12 @@ export default function DistributedCommercePlatformProject() {
             </div>
 
             <p className="mt-6 text-sm leading-7 text-gray-500">
-              The RabbitMQ peak was sampled with docker stats every few
-              seconds through the full integration run, including one queue
-              filled to its 32 MiB byte cap and another to its 20 000-message
-              cap. PostgreSQL and Valkey figures are idle readings of the
-              Compose stack.
+              Peaks were sampled with docker stats every few seconds through
+              the integration run of every phase, with the test containers under the
+              same limits as Compose. The highest readings came from the
+              Inventory concurrency suite (PostgreSQL) and the notification
+              retry suite (RabbitMQ). The Valkey figure is an idle reading. Test
+              JVMs are capped at 640 MiB and Maven at 384 MiB.
             </p>
           </div>
         </section>
@@ -744,10 +774,12 @@ export default function DistributedCommercePlatformProject() {
           </h2>
 
           <p className="mt-5 max-w-3xl leading-8 text-gray-400">
-            This is an active build: four of eleven delivery phases are
+            This is an active build: seven of eleven delivery phases are
             complete. Each phase is reviewed and tested against real
-            PostgreSQL, Valkey and RabbitMQ before the next begins. Orders do
-            not yet flow end to end; that arrives with the order saga.
+            PostgreSQL, Valkey and RabbitMQ before the next begins. Each service
+            is integration-tested against the real broker with its neighbours
+            as test doubles; a full-stack run under load arrives with the
+            resilience phase.
           </p>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">

@@ -54,7 +54,7 @@ const projects: Project[] = [
     category: "BACKEND ENGINEERING · DISTRIBUTED SYSTEMS",
     title: "Distributed Commerce & Order Management Platform",
     description:
-      "A Java 21 and Spring Boot 4.2 microservices platform for orders, inventory and payments, designed around orchestrated sagas, a transactional outbox and RabbitMQ quorum queues with broker-managed retry. Designed and measured to run on an 8 GB laptop with Docker capped at 4 GB. Foundation, Identity, gateway, Catalog and Inventory built and tested; the order saga, payment and notification are next.",
+      "A Java 21 and Spring Boot 4.2 microservices platform for orders, inventory and payments, designed around orchestrated sagas, a transactional outbox and RabbitMQ quorum queues with broker-managed retry. Designed and measured to run on an 8 GB laptop with Docker capped at 4 GB. All seven services built and integration-tested: order sagas with generation fencing, payment reconciliation and idempotent notification delivery. Observability, CI/CD and Kubernetes are next.",
     technologies: [
       "Java 21",
       "Spring Boot 4.2",
@@ -66,9 +66,9 @@ const projects: Project[] = [
       "JUnit",
     ],
     highlights: [
-      "Designed: orchestrated sagas with generation fencing",
-      "Built: quorum queues with broker-managed delayed retry",
-      "Seven broker behaviour gates verified on RabbitMQ 4.4.1",
+      "Orchestrated sagas with generation fencing and race-tested handoff",
+      "Receipt-based payment reconciliation, 3.8 M decision cases checked",
+      "One notification per event, broker retry and dead-letter parking",
       "Measured 960 MiB infrastructure memory budget",
     ],
     status: "In Progress",
