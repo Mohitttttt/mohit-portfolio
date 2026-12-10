@@ -8,17 +8,17 @@ const repositoryUrl =
 export const metadata: Metadata = {
   title: "Distributed Commerce & Order Management Platform",
   description:
-    "Case study of an active Java 21 / Spring Boot microservices build: generation-fenced order sagas, payment reconciliation, idempotent notification delivery, transactional outbox and RabbitMQ 4.4.1 quorum queues with broker-managed retry, inside a 4 GB Docker memory budget.",
+    "Case study of a Java 21 / Spring Boot microservices platform, delivered in eleven reviewed phases: generation-fenced order sagas, payment reconciliation, transactional outbox and RabbitMQ 4.4.1 quorum queues, OpenTelemetry tracing, failure-injection E2E tests, a GitHub Actions pipeline and Helm charts on Kubernetes, inside a 4 GB Docker memory budget.",
   alternates: {
     canonical: "/projects/distributed-commerce-platform",
   },
 };
 
 const highlights = [
-  { value: "7 / 11", label: "Delivery phases complete, each reviewed before the next" },
+  { value: "11 / 11", label: "Delivery phases complete, each reviewed before the next" },
   { value: "3.8 M", label: "Reconciliation decision cases checked exhaustively" },
+  { value: "45 spans", label: "One order traced from the gateway through RabbitMQ to inventory and payment" },
   { value: "20 / 80", label: "Concurrent orders reserved against 20 units: none oversold" },
-  { value: "226 MiB", label: "Peak RabbitMQ memory across all test runs, 512 MiB limit" },
 ];
 
 const services = [
@@ -73,6 +73,27 @@ const principles = [
     title: "One Notification per Event",
     description:
       "Notification consumes order outcomes, registrations and reconciliation cases. A redelivered event is skipped, a sent email is never sent again, transient SMTP failures are retried by the broker, and an event that keeps failing is parked in a dead-letter queue after five deliveries.",
+  },
+  {
+    number: "07",
+    status: "Verified",
+    title: "One Trace Across the Broker",
+    description:
+      "No agent: the outbox stores the request's trace context with the row, the relay publishes under a producer span that stays open until the broker confirms, and consumers continue the trace. One order produced a single 45-span trace in Jaeger. Five Grafana dashboards and 14 Prometheus alert rules are provisioned as code and unit-tested with promtool.",
+  },
+  {
+    number: "08",
+    status: "Verified",
+    title: "Failure Tested End to End",
+    description:
+      "A black-box suite drives the running platform through the gateway and hard-kills services mid-saga. The orchestrator killed mid-order resumes and confirms after restart. With payment down, the order stays pending under a reconciliation case instead of guessing, then cancels cleanly once payment returns. A DLQ replay tool and seven runbooks cover operations.",
+  },
+  {
+    number: "09",
+    status: "Implemented",
+    title: "Shipped Like Production",
+    description:
+      "GitHub Actions runs every test with coverage, builds seven non-root, read-only images and scans each with Trivy, then runs the end-to-end suite on Compose and installs all seven services on an ephemeral Kubernetes cluster. Helm charts add default-deny network policies, generated secrets that survive upgrades and broker provisioning from the same files Compose uses.",
   },
 ];
 
@@ -175,6 +196,21 @@ const findings = [
       "Review found that a pending refund could still settle after a newer saga had fenced the order. Payment now holds such a refund, and the successor saga's refund command adopts it, so money moves once and only under the current owner. Both lock orders are tested.",
   },
   {
+    title: "A test that expected the wrong failure",
+    description:
+      "The first end-to-end outage test expected an order to cancel while the payment service was down. The platform instead kept it pending: payment had never acknowledged its fence, so its state was unknown and nothing could safely be decided. The test was wrong, not the system; it now asserts that behaviour, and the recovery once payment returns.",
+  },
+  {
+    title: "A deploy that waited for itself",
+    description:
+      "Broker users were first created by a Helm post-install hook. With --wait, Helm waited for services that needed those users before it would run the hook that created them. Provisioning is now an ordinary Job named per release revision, re-run on every upgrade.",
+  },
+  {
+    title: "A clean base image that was not",
+    description:
+      "The newest pinned Java base image still carried three high-severity glibc CVEs that Ubuntu had already fixed. The scan gate caught them; images now apply OS security updates at build time while the JRE stays pinned by digest, and every one of the seven images is scanned.",
+  },
+  {
     title: "A test JVM that exhausted the laptop",
     description:
       "An unbounded test fork defaulted to a quarter of host RAM and ran the 8 GB laptop out of native memory. Every forked test JVM is now capped at 640 MiB and Maven at 384 MiB, and suites run one module at a time with containers torn down in between.",
@@ -205,12 +241,16 @@ const completed = [
   "Order saga orchestrator: fencing, handoff, compensation, deadlines",
   "Payment service with receipt-based reconciliation and operator actions",
   "Notification service: once per event, broker retry, DLQ, Mailpit",
+  "Observability: one trace across HTTP and RabbitMQ, dashboards and alerts as code",
+  "Resilience: E2E suite with mid-saga kills, DLQ replay, seven runbooks",
+  "CI/CD: tests with coverage, Trivy-scanned non-root images, E2E on Compose",
+  "Kubernetes: Helm charts, network policies, generated secrets, kind smoke test",
 ];
 
-const inProgress = [
-  "Observability: metrics, traces and dashboards (next phase)",
-  "Resilience hardening and failure-injection testing",
-  "CI/CD pipeline, then Kubernetes and Helm deployment",
+const nextSteps = [
+  "Publish images to a registry, once its cost is reviewed",
+  "Three-node RabbitMQ and managed PostgreSQL on a real cluster",
+  "Sustained load testing beyond the laptop's memory budget",
 ];
 
 const techStack = [
@@ -218,6 +258,8 @@ const techStack = [
   { category: "Messaging", technologies: ["RabbitMQ 4.4.1", "Quorum Queues", "AMQP 0-9-1"] },
   { category: "Data", technologies: ["PostgreSQL 18.7", "Valkey 9.2.1"] },
   { category: "Testing", technologies: ["JUnit", "Testcontainers", "Awaitility", "AssertJ"] },
+  { category: "Observability", technologies: ["OpenTelemetry", "Jaeger", "Prometheus", "Grafana"] },
+  { category: "Delivery", technologies: ["GitHub Actions", "Trivy", "Kubernetes", "Helm", "kind"] },
   { category: "Infrastructure", technologies: ["Docker Compose", "WSL2", "Flyway", "Mailpit"] },
 ];
 
@@ -251,7 +293,7 @@ export default function DistributedCommercePlatformProject() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-400" />
             </span>
-            Active Engineering Build · Phases 0–6 Complete
+            Complete · All Eleven Delivery Phases
           </div>
 
           <p className="mt-8 text-sm font-medium uppercase tracking-[0.25em] text-blue-400">
@@ -270,10 +312,10 @@ export default function DistributedCommercePlatformProject() {
             cancelling and refunding orders, designed around orchestrated
             sagas, a transactional outbox and RabbitMQ quorum queues, engineered to
             run entirely on an 8 GB laptop with Docker capped at 4 GB. All
-            seven services are built and integration-tested: the order saga
-            orchestrator, payment with reconciliation, and notification
-            delivery. Observability, resilience testing, CI/CD and Kubernetes
-            are next.
+            seven services are built and integration-tested, traced end to end
+            with OpenTelemetry, failure-tested by killing services mid-saga,
+            built and scanned in CI, and packaged as Helm charts smoke-tested
+            on a local Kubernetes (kind) cluster.
           </p>
 
           <div className="mt-10 flex flex-wrap gap-3">
@@ -352,14 +394,14 @@ export default function DistributedCommercePlatformProject() {
               The specification is written to rule those outcomes out, and
               each guarantee (saga ownership, idempotent consumers, no
               overselling) is paired with an acceptance test that must pass
-              before its phase is complete. For phases 0–6 those tests are
-              written and passing; the remaining phases add theirs as they are
-              built. Built so far: infrastructure whose memory use is
-              measured rather than assumed, broker behaviour verified by
-              integration tests, and all seven services, including the
-              no-oversell test with 80 concurrent orders, cancellation races
-              resolved by a single handoff, reconciliation of lost replies, and
-              notifications delivered once per event.
+              before its phase is complete. All eleven phases are done:
+              infrastructure whose memory use is measured rather than assumed,
+              broker behaviour verified by integration tests, all seven
+              services (including the no-oversell test with 80 concurrent
+              orders, cancellation races resolved by a single handoff and
+              reconciliation of lost replies), tracing across the broker, an
+              end-to-end suite that kills services mid-saga, a CI pipeline and
+              Kubernetes deployment.
             </p>
           </div>
         </section>
@@ -770,16 +812,16 @@ export default function DistributedCommercePlatformProject() {
           <SectionLabel>09 / Current Status</SectionLabel>
 
           <h2 className="mt-4 text-3xl font-semibold">
-            Engineering honestly.
+            Delivered, and verified.
           </h2>
 
           <p className="mt-5 max-w-3xl leading-8 text-gray-400">
-            This is an active build: seven of eleven delivery phases are
-            complete. Each phase is reviewed and tested against real
-            PostgreSQL, Valkey and RabbitMQ before the next begins. Each service
-            is integration-tested against the real broker with its neighbours
-            as test doubles; a full-stack run under load arrives with the
-            resilience phase.
+            All eleven delivery phases are complete. Each was reviewed and
+            tested against real PostgreSQL, Valkey and RabbitMQ before the next
+            began. Services are integration-tested against the real broker, and
+            the end-to-end suite runs the whole platform through its gateway,
+            including services killed mid-saga. What remains are extensions
+            that need resources beyond a laptop.
           </p>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">
@@ -793,9 +835,9 @@ export default function DistributedCommercePlatformProject() {
             </div>
 
             <div className="rounded-xl border border-blue-500/20 bg-blue-500/[0.04] p-6">
-              <h3 className="font-semibold text-blue-300">In Progress</h3>
+              <h3 className="font-semibold text-blue-300">Possible Extensions</h3>
               <ul className="mt-4 space-y-3 text-sm leading-6 text-gray-400">
-                {inProgress.map((item) => (
+                {nextSteps.map((item) => (
                   <li key={item}>• {item}</li>
                 ))}
               </ul>
@@ -814,8 +856,9 @@ export default function DistributedCommercePlatformProject() {
 
           <p className="mt-5 max-w-2xl leading-8 text-gray-400">
             The repository contains the specification, architecture decision
-            records, infrastructure, broker configuration and the tests behind
-            every figure on this page.
+            records, runbooks, Helm charts, the CI pipeline and the tests behind
+            every figure on this page. A demo script plays four order outcomes
+            through the gateway on a local stack.
           </p>
 
           <div className="mt-8 flex flex-wrap gap-4">
